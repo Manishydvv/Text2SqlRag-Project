@@ -10,7 +10,7 @@ A production-ready FastAPI application that combines **Document RAG (Retrieval-A
 - ⚡ **Multi-Level Caching** — Document cache (S3) + Query cache (Redis) = 40-60% cost reduction
 - 🧠 **Intelligent Query Routing** — Automatic SQL / Documents / Hybrid detection with 60+ keywords
 - 🔬 **Advanced Document Processing** — Docling integration with heading preservation and context-aware chunking
-- ☁️ **AWS Lambda Serverless** — 15-minute timeout via Function URL, CI/CD with GitHub Actions
+- ☁️ **AWS Lambda Serverless** — 15-minute timeout via Function URL, CI/CD with GitHub Action
 - 💰 **Cost Optimized** — ~$0.05 saved per cached RAG query, ~$0.08 per cached SQL generation
 
 ---
