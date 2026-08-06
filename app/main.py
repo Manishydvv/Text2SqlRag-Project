@@ -75,16 +75,42 @@ from fastapi.responses import HTMLResponse
 async def serve_ui(request: Request):
     """Serve the Web UI."""
     ui_path = static_dir / "index.html"
+    css_path = static_dir / "styles.css"
+    js_path = static_dir / "app.js"
+    
     if not ui_path.exists():
-        return JSONResponse(status_code=404, content={"error": "UI not built yet. Create static/index.html"})
+        return JSONResponse(status_code=404, content={"error": "UI not built yet."})
         
     with open(ui_path, "r", encoding="utf-8") as f:
         html_content = f.read()
         
-    # Dynamically inject the correct base path for static files (handles AWS API Gateway /prod stage)
-    root_path = request.scope.get("root_path", "")
-    html_content = html_content.replace('href="static/', f'href="{root_path}/static/')
-    html_content = html_content.replace('src="static/', f'src="{root_path}/static/')
+    # Read CSS and JS to inline them (bypasses all AWS API Gateway routing issues)
+    css_content = ""
+    if css_path.exists():
+        with open(css_path, "r", encoding="utf-8") as f:
+            css_content = f.read()
+            
+    js_content = ""
+    if js_path.exists():
+        with open(js_path, "r", encoding="utf-8") as f:
+            js_content = f.read()
+
+    # Replace the external links with inline tags
+    html_content = html_content.replace(
+        '<link rel="stylesheet" href="static/styles.css">', 
+        f'<style>{css_content}</style>'
+    ).replace(
+        '<link rel="stylesheet" href="/static/styles.css">', 
+        f'<style>{css_content}</style>'
+    )
+    
+    html_content = html_content.replace(
+        '<script src="static/app.js"></script>', 
+        f'<script>{js_content}</script>'
+    ).replace(
+        '<script src="/static/app.js"></script>', 
+        f'<script>{js_content}</script>'
+    )
     
     return HTMLResponse(content=html_content)
 
