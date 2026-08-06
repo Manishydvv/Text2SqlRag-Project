@@ -68,13 +68,25 @@ static_dir.mkdir(exist_ok=True)
 # Mount static files for UI
 app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
+from fastapi import Request
+from fastapi.responses import HTMLResponse
+
 @app.get("/", tags=["UI"])
-async def serve_ui():
+async def serve_ui(request: Request):
     """Serve the Web UI."""
     ui_path = static_dir / "index.html"
     if not ui_path.exists():
         return JSONResponse(status_code=404, content={"error": "UI not built yet. Create static/index.html"})
-    return FileResponse(str(ui_path))
+        
+    with open(ui_path, "r", encoding="utf-8") as f:
+        html_content = f.read()
+        
+    # Dynamically inject the correct base path for static files (handles AWS API Gateway /prod stage)
+    root_path = request.scope.get("root_path", "")
+    html_content = html_content.replace('href="static/', f'href="{root_path}/static/')
+    html_content = html_content.replace('src="static/', f'src="{root_path}/static/')
+    
+    return HTMLResponse(content=html_content)
 
 # Global service instances (initialized on startup if API keys are available)
 embedding_service: EmbeddingService | None = None
