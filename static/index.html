@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Text-to-SQL + RAG Workspace</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="logo">
+                    <i class="fa-solid fa-database gradient-text"></i>
+                    <h2>Nexus<span class="gradient-text">AI</span></h2>
+                </div>
+                <p class="subtitle">RAG & SQL Intelligence</p>
+            </div>
+
+            <div class="sidebar-section">
+                <h3><i class="fa-solid fa-cloud-arrow-up"></i> Upload Knowledge</h3>
+                <div class="upload-zone" id="uploadZone">
+                    <input type="file" id="fileInput" accept=".pdf,.csv,.txt,.json,.docx" hidden>
+                    <i class="fa-solid fa-file-arrow-up"></i>
+                    <p>Click or drag file to upload</p>
+                    <span class="file-limits">PDF, CSV, TXT (Max 6MB for AWS Lambda)</span>
+                </div>
+                <div id="uploadProgress" class="progress-bar hidden">
+                    <div class="progress-fill"></div>
+                </div>
+            </div>
+
+            <div class="sidebar-section">
+                <h3><i class="fa-solid fa-folder-open"></i> Knowledge Base</h3>
+                <ul class="document-list" id="documentList">
+                    <!-- Documents populated by JS -->
+                </ul>
+            </div>
+
+            <div class="sidebar-section">
+                <h3><i class="fa-solid fa-gears"></i> System Management</h3>
+                <div class="action-buttons">
+                    <button class="btn btn-outline" id="btnStats"><i class="fa-solid fa-chart-line"></i> View Stats</button>
+                    <button class="btn btn-outline" id="btnPendingSql"><i class="fa-solid fa-clock-rotate-left"></i> Pending SQL</button>
+                    <button class="btn btn-danger" id="btnClearCache"><i class="fa-solid fa-trash-can"></i> Clear Caches</button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Chat Area -->
+        <main class="main-content">
+            <header class="main-header">
+                <div class="status-indicator">
+                    <div class="pulse-dot"></div>
+                    <span id="systemStatus">System Online</span>
+                </div>
+                <div class="savings-badge" id="savingsBadge">
+                    <i class="fa-solid fa-piggy-bank"></i> Saved: $0.00
+                </div>
+            </header>
+
+            <div class="chat-container" id="chatContainer">
+                <div class="message system-message">
+                    <div class="message-avatar"><i class="fa-solid fa-robot"></i></div>
+                    <div class="message-content">
+                        <h3>Welcome to NexusAI Workspace</h3>
+                        <p>I am connected to your document knowledge base and SQL database. You can ask me to:</p>
+                        <ul>
+                            <li><strong>Query Data:</strong> "How many customers do we have?" or "Show total revenue"</li>
+                            <li><strong>Search Documents:</strong> "What is our return policy?" or "Explain the guidelines"</li>
+                            <li><strong>Hybrid:</strong> "Show total revenue and explain the pricing strategy"</li>
+                        </ul>
+                    </div>
+                </div>
+                <!-- Chat messages will be injected here -->
+            </div>
+
+            <div class="input-container">
+                <div class="input-box">
+                    <textarea id="questionInput" placeholder="Ask a question about your data or documents..." rows="1"></textarea>
+                    <div class="input-actions">
+                        <label class="toggle-switch" title="Auto-approve SQL">
+                            <input type="checkbox" id="autoApproveToggle">
+                            <span class="slider"></span>
+                            <span class="toggle-label">Auto-Execute SQL</span>
+                        </label>
+                        <button id="sendBtn" class="btn-primary"><i class="fa-solid fa-paper-plane"></i></button>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal Template -->
+    <div class="modal-overlay hidden" id="modalOverlay">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="modalTitle">Modal Title</h3>
+                <button class="close-btn" id="modalClose"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body" id="modalBody">
+                <!-- Modal content -->
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="/static/app.js"></script>
+</body>
+</html>

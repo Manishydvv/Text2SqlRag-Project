@@ -66,6 +66,7 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 # Copy application code
 COPY app/ ./app/
+COPY static/ ./static/
 COPY data/sql/ ./data/sql/
 COPY data/generate_sample_data.py ./data/
 COPY evaluate.py .

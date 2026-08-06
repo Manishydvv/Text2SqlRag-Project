@@ -51,12 +51,15 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
 # Copy application code AFTER dependencies
 # This ensures code changes don't invalidate the package cache layer
 COPY app/ ${LAMBDA_TASK_ROOT}/app/
+COPY static/ ${LAMBDA_TASK_ROOT}/static/
 COPY lambda_handler.py ${LAMBDA_TASK_ROOT}/
 
 # Fix file permissions for Lambda runtime (do this in builder stage where find is available)
 RUN chmod -R 755 ${LAMBDA_TASK_ROOT}/app && \
+    chmod -R 755 ${LAMBDA_TASK_ROOT}/static && \
     chmod 644 ${LAMBDA_TASK_ROOT}/lambda_handler.py && \
-    find ${LAMBDA_TASK_ROOT}/app -type f -name "*.py" -exec chmod 644 {} \;
+    find ${LAMBDA_TASK_ROOT}/app -type f -name "*.py" -exec chmod 644 {} \; && \
+    find ${LAMBDA_TASK_ROOT}/static -type f -exec chmod 644 {} \;
 
 # ============================================================================
 # Stage 3: Final minimal runtime image

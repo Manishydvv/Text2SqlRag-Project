@@ -5,7 +5,9 @@ FastAPI application with document RAG and natural language to SQL capabilities.
 
 from typing import Optional
 from fastapi import FastAPI, status, UploadFile, File, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime
 from pathlib import Path
 import sys
@@ -49,6 +51,30 @@ app = FastAPI(
     redoc_url="/redoc",
     root_path=settings.ROOT_PATH,  # For API Gateway: "/prod", for local: ""
 )
+
+# Add CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Create static directory if it doesn't exist
+static_dir = Path(__file__).parent.parent / "static"
+static_dir.mkdir(exist_ok=True)
+
+# Mount static files for UI
+app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
+
+@app.get("/", tags=["UI"])
+async def serve_ui():
+    """Serve the Web UI."""
+    ui_path = static_dir / "index.html"
+    if not ui_path.exists():
+        return JSONResponse(status_code=404, content={"error": "UI not built yet. Create static/index.html"})
+    return FileResponse(str(ui_path))
 
 # Global service instances (initialized on startup if API keys are available)
 embedding_service: EmbeddingService | None = None
