@@ -27,7 +27,7 @@
         "lambda:GetFunction",
         "lambda:GetFunctionConfiguration"
       ],
-      "Resource": "arn:aws:lambda:us-east-1:050451405297:function:rag-text-to-sql-serverless"
+      "Resource": "arn:aws:lambda:us-east-1:050451405297:function:rag-text-to-sql-server"
     },
     {
       "Sid": "S3TestPermissions",

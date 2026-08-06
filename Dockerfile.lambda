@@ -21,6 +21,7 @@ FROM public.ecr.aws/lambda/python:3.12 AS builder
 # - UV_LINK_MODE=copy: Cache mount compatibility
 ENV UV_COMPILE_BYTECODE=1 \
     UV_NO_INSTALLER_METADATA=1 \
+    UV_HTTP_TIMEOUT=300 \
     UV_LINK_MODE=copy
 
 # Install system dependencies
@@ -35,9 +36,9 @@ RUN dnf install -y \
     gcc-c++ \
     && dnf clean all
 
-# Copy requirements.txt FIRST (layer caching optimization)
+# Copy pyproject.toml and lock file FIRST (layer caching optimization)
 # This ensures package installations are cached separately from code changes
-COPY requirements.txt .
+COPY pyproject.toml uv.lock ./
 
 # Install Python dependencies with UV + BuildKit cache mount
 # - UV is 10-100x faster than pip for large dependency sets
@@ -45,7 +46,7 @@ COPY requirements.txt .
 # - Packages install to LAMBDA_TASK_ROOT for Lambda compatibility
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
-    uv pip install -r requirements.txt --target "${LAMBDA_TASK_ROOT}" --index-strategy unsafe-best-match
+    uv pip install -r pyproject.toml --target "${LAMBDA_TASK_ROOT}" --index-strategy unsafe-best-match
 
 # Copy application code AFTER dependencies
 # This ensures code changes don't invalidate the package cache layer

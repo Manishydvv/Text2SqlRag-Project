@@ -1,0 +1,40 @@
+[project]
+name = "text2sqlrag-project"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3==1.42.34",
+    "datasets==4.5.0",
+    "docling==2.70.0",
+    "docling-core==2.60.2",
+    "faker==40.1.2",
+    "fastapi[standard]==0.128.0",
+    "httpx==0.28.1",
+    "mangum==0.20.0",
+    "numpy==2.4.1",
+    "openai==2.15.0",
+    "opik==1.9.98",
+    "pillow==11.3.0",
+    "pinecone[grpc]==8.0.0",
+    "psycopg2-binary==2.9.11",
+    "pydantic==2.12.5",
+    "pydantic-settings==2.12.0",
+    "python-dotenv==1.2.1",
+    "python-magic==0.4.27",
+    "python-multipart==0.0.21",
+    "ragas==0.4.3",
+    "semchunk==2.2.2",
+    "sqlalchemy==2.0.46",
+    "tiktoken==0.12.0",
+    "unstructured[pdf]==0.18.27",
+    "upstash-redis==1.5.0",
+    "vanna[fastapi,openai,postgres]==2.0.1",
+]
+
+[tool.uv]
+index-strategy = "unsafe-best-match"
+
+[[tool.uv.index]]
+url = "https://download.pytorch.org/whl/cpu"

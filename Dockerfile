@@ -36,11 +36,21 @@ FROM base as builder
 # Set working directory
 WORKDIR /app
 
-# Copy requirements file
-COPY requirements.txt .
+# Copy uv binary
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
-# Install Python dependencies
-RUN pip install --user --no-warn-script-location -r requirements.txt
+# Copy project files
+COPY pyproject.toml uv.lock ./
+
+# Tell uv to copy files instead of using hardlinks (which break when copying across Docker stages)
+# and NEVER download standalone python versions (always use the system python)
+ENV UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    UV_PYTHON_DOWNLOADS=never
+
+# Install Python dependencies using uv sync (this respects the CPU-only PyTorch index)
+# It automatically creates a virtual environment at /app/.venv
+RUN uv sync --frozen --no-dev --no-install-project
 
 # Stage 3: Final runtime image
 FROM base as runtime
@@ -48,11 +58,11 @@ FROM base as runtime
 # Set working directory
 WORKDIR /app
 
-# Copy Python dependencies from builder
-COPY --from=builder /root/.local /root/.local
+# Copy Python virtual environment from builder
+COPY --from=builder /app/.venv /app/.venv
 
-# Make sure scripts in .local are usable
-ENV PATH=/root/.local/bin:$PATH
+# Make sure the virtual environment is in the PATH
+ENV PATH="/app/.venv/bin:$PATH"
 
 # Copy application code
 COPY app/ ./app/
@@ -73,4 +83,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD python -c "import requests; requests.get('http://localhost:8000/health', timeout=5)" || exit 1
 
 # Run the application
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["/app/.venv/bin/python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
