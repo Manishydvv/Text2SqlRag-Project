@@ -181,6 +181,14 @@ class StorageBackend(ABC):
         """
         pass
 
+    def list_document_metadata(self) -> List[Dict]:
+        """
+        List metadata dictionaries for all cached documents.
+
+        Subclasses can override this to return stored metadata.json contents.
+        """
+        return []
+
     @abstractmethod
     def get_stats(self) -> Dict:
         """

@@ -2,9 +2,8 @@
 import os
 from mangum import Mangum
 
-# Set root path for API Gateway
-# This tells FastAPI it's being served under /prod so OpenAPI JSON URLs are correct
-os.environ["ROOT_PATH"] = "/prod"
+# Optional root path for API Gateway stage (leave unset for Lambda Function URLs)
+_root_path = os.getenv("ROOT_PATH", "")
 
 # Create /tmp directories
 os.makedirs("/tmp/uploads", exist_ok=True)
@@ -14,8 +13,12 @@ os.makedirs("/tmp/cached_chunks", exist_ok=True)
 from app.main import app, initialize_services
 
 # Lambda handler with lazy initialization
-# API Gateway HTTP API (v2 payload format)
-_handler = Mangum(app, lifespan="off", api_gateway_base_path="/prod")
+# API Gateway HTTP API / Lambda Function URL (v2 payload format)
+_handler = Mangum(
+    app,
+    lifespan="off",
+    api_gateway_base_path=_root_path or "/",
+)
 
 # Flag to track if services have been initialized
 _services_initialized = False

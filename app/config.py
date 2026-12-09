@@ -81,6 +81,7 @@ class Settings(BaseSettings):
     # Upstash Redis Configuration (Query-level caching)
     UPSTASH_REDIS_URL: Optional[str] = None  # Optional - app works without caching
     UPSTASH_REDIS_TOKEN: Optional[str] = None  # Optional - app works without caching
+    CACHE_KEY_PREFIX: str = "t2sql:"  # Isolates keys when sharing a Redis DB across projects
 
     # Cache TTL Configuration (in seconds)
     CACHE_TTL_EMBEDDINGS: int = 604800  # 7 days - embeddings are static

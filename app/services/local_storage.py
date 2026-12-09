@@ -263,6 +263,34 @@ class LocalStorageBackend(StorageBackend):
         logger.debug(f"Found {len(document_ids)} cached documents")
         return document_ids
 
+    def list_document_metadata(self) -> List[Dict]:
+        """
+        Load metadata.json for every cached document in local storage.
+
+        Returns:
+            List of document metadata dictionaries
+        """
+        if not self.cache_dir.exists():
+            return []
+
+        documents: List[Dict] = []
+        for doc_dir in self.cache_dir.iterdir():
+            if not doc_dir.is_dir():
+                continue
+
+            metadata_file = doc_dir / "metadata.json"
+            if not metadata_file.exists():
+                continue
+
+            try:
+                with open(metadata_file, "r", encoding="utf-8") as f:
+                    documents.append(json.load(f))
+            except Exception as e:
+                logger.warning(f"Failed to read local metadata '{metadata_file}': {e}")
+
+        logger.debug(f"Loaded metadata for {len(documents)} cached documents")
+        return documents
+
     def get_stats(self) -> Dict:
         """
         Get local storage statistics.

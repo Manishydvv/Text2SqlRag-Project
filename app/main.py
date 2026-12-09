@@ -549,23 +549,50 @@ async def query_documents(question: str, top_k: int = 3):
         )
 
 
+def _collect_uploaded_documents() -> list[dict]:
+    """
+    Collect uploaded documents from persistent cache metadata (S3/local)
+    and merge with any files in UPLOAD_DIR (ephemeral in Lambda).
+    """
+    global cache_service
+    docs_by_name: dict[str, dict] = {}
+
+    if cache_service:
+        for meta in cache_service.list_documents_with_metadata():
+            filename = meta.get("original_filename") or meta.get("document_id")
+            if not filename:
+                continue
+            docs_by_name[filename] = {
+                "filename": filename,
+                "size_bytes": int(meta.get("file_size_bytes") or 0),
+                "uploaded_at": meta.get("upload_timestamp") or "",
+            }
+
+    if UPLOAD_DIR.exists():
+        for file_path in UPLOAD_DIR.iterdir():
+            if file_path.is_file() and not file_path.name.startswith('.'):
+                docs_by_name.setdefault(
+                    file_path.name,
+                    {
+                        "filename": file_path.name,
+                        "size_bytes": file_path.stat().st_size,
+                        "uploaded_at": datetime.fromtimestamp(file_path.stat().st_mtime).isoformat(),
+                    },
+                )
+
+    return sorted(docs_by_name.values(), key=lambda d: d["uploaded_at"], reverse=True)
+
+
 @app.get("/documents", status_code=status.HTTP_200_OK, tags=["Documents"])
 async def list_documents():
     """
-    List all uploaded documents.
+    List all uploaded documents (from persistent cache metadata and UPLOAD_DIR).
 
     Returns:
         dict: List of uploaded documents with metadata
     """
     try:
-        documents = []
-        for file_path in UPLOAD_DIR.iterdir():
-            if file_path.is_file() and not file_path.name.startswith('.'):
-                documents.append({
-                    "filename": file_path.name,
-                    "size_bytes": file_path.stat().st_size,
-                    "uploaded_at": datetime.fromtimestamp(file_path.stat().st_mtime).isoformat()
-                })
+        documents = _collect_uploaded_documents()
 
         return {
             "total_documents": len(documents),
@@ -589,18 +616,9 @@ async def get_stats():
     global sql_service, query_cache_service
 
     try:
-        # Count uploaded documents
-        documents = []
-        total_size = 0
-
-        for file_path in UPLOAD_DIR.iterdir():
-            if file_path.is_file() and not file_path.name.startswith('.'):
-                file_size = file_path.stat().st_size
-                documents.append({
-                    "filename": file_path.name,
-                    "size_bytes": file_size,
-                })
-                total_size += file_size
+        # Count uploaded documents (persistent cache + local UPLOAD_DIR)
+        documents = _collect_uploaded_documents()
+        total_size = sum(doc["size_bytes"] for doc in documents)
 
         # Get pending SQL queries count
         pending_sql_count = 0
@@ -745,17 +763,21 @@ async def clear_cache(document_id: Optional[str] = None):
         # Clear S3 document cache (chunks, embeddings, metadata)
         s3_result = cache_service.clear_cache(doc_id=document_id)
 
-        # Also clear Redis query cache if clearing entire cache
+        # Also clear Redis query cache (project-scoped) if clearing entire cache
         redis_cleared = False
+        redis_keys_deleted = 0
         redis_message = "Redis cache not enabled"
 
         if not document_id and query_cache_service and query_cache_service.enabled:
-            # Clearing entire cache - also flush Redis
+            # Clearing entire cache - clear only this project's Redis keys safely
             try:
-                redis_cleared = query_cache_service.flush_all()
-                redis_message = "Redis cache cleared successfully" if redis_cleared else "Redis flush failed"
+                redis_keys_deleted = query_cache_service.clear_project_cache()
+                redis_cleared = True
+                redis_message = (
+                    f"Redis cache cleared successfully ({redis_keys_deleted} keys deleted)"
+                )
             except Exception as e:
-                redis_message = f"Redis flush error: {str(e)}"
+                redis_message = f"Redis clear error: {str(e)}"
 
         # Combine results
         return {
@@ -763,6 +785,8 @@ async def clear_cache(document_id: Optional[str] = None):
             "s3_cache": s3_result,
             "redis_cache": {
                 "cleared": redis_cleared,
+                "keys_deleted": redis_keys_deleted,
+                "prefix": query_cache_service.key_prefix if query_cache_service else None,
                 "message": redis_message
             }
         }
@@ -1378,10 +1402,13 @@ def initialize_services():
         logger.info("Initializing query cache service (Redis)...")
         query_cache_service = QueryCacheService(
             redis_url=settings.UPSTASH_REDIS_URL,
-            redis_token=settings.UPSTASH_REDIS_TOKEN
+            redis_token=settings.UPSTASH_REDIS_TOKEN,
+            key_prefix=settings.CACHE_KEY_PREFIX,
         )
         if query_cache_service.enabled:
-            logger.info("✓ Query cache service initialized and connected!")
+            logger.info(
+                f"✓ Query cache service initialized and connected! (prefix: '{query_cache_service.key_prefix}')"
+            )
             logger.info(f"  Cache TTL: RAG={settings.CACHE_TTL_RAG}s, Embeddings={settings.CACHE_TTL_EMBEDDINGS}s, "
                        f"SQL Gen={settings.CACHE_TTL_SQL_GEN}s, SQL Results={settings.CACHE_TTL_SQL_RESULT}s")
         else:

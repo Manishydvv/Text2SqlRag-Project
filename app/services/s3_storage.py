@@ -479,6 +479,42 @@ class S3StorageBackend(StorageBackend):
             logger.error(f"Failed to list documents from S3: {e}")
             return []
 
+    def list_document_metadata(self) -> List[Dict]:
+        """
+        Load metadata.json for every cached document in S3.
+
+        Returns:
+            List of document metadata dictionaries
+        """
+        documents: List[Dict] = []
+
+        try:
+            paginator = self.s3_client.get_paginator('list_objects_v2')
+            for page in paginator.paginate(Bucket=self.bucket_name):
+                if 'Contents' not in page:
+                    continue
+
+                for obj in page['Contents']:
+                    key = obj['Key']
+                    if not key.endswith('/metadata.json'):
+                        continue
+
+                    try:
+                        response = self.s3_client.get_object(
+                            Bucket=self.bucket_name,
+                            Key=key
+                        )
+                        metadata = json.loads(response['Body'].read().decode('utf-8'))
+                        documents.append(metadata)
+                    except Exception as e:
+                        logger.warning(f"Failed to read S3 metadata '{key}': {e}")
+
+            logger.debug(f"Loaded metadata for {len(documents)} documents from S3")
+            return documents
+        except Exception as e:
+            logger.error(f"Failed to list document metadata from S3: {e}")
+            return []
+
     def get_stats(self) -> Dict:
         """
         Get S3 cache statistics.

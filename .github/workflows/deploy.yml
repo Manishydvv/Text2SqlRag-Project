@@ -308,6 +308,7 @@ jobs:
             "DATABASE_URL": "${{ secrets.DATABASE_URL }}",
             "UPSTASH_REDIS_URL": "${{ secrets.UPSTASH_REDIS_URL }}",
             "UPSTASH_REDIS_TOKEN": "${{ secrets.UPSTASH_REDIS_TOKEN }}",
+            "CACHE_KEY_PREFIX": "t2sql:",
             "ENVIRONMENT": "production",
             "HOME": "/tmp",
             "TMPDIR": "/tmp",
@@ -373,13 +374,22 @@ jobs:
 
       - name: Test deployment
         env:
-          API_URL: ${{ secrets.API_GATEWAY_URL }}
+          API_URL: ${{ vars.LAMBDA_FUNCTION_URL || secrets.LAMBDA_FUNCTION_URL || secrets.API_GATEWAY_URL }}
         run: |
+          API_URL="${API_URL%/}"
           echo ""
           echo "=========================================="
           echo "🧪 Testing Lambda Deployment"
           echo "=========================================="
-          echo "API Gateway URL: $API_URL"
+
+          if [ -z "$API_URL" ]; then
+            echo "ℹ️  LAMBDA_FUNCTION_URL not configured in GitHub Repository Variables — skipping HTTP health check."
+            echo "   (Lambda code & configuration update already succeeded above.)"
+            echo "   To enable HTTP smoke testing, add LAMBDA_FUNCTION_URL under Settings -> Variables -> Actions."
+            exit 0
+          fi
+
+          echo "Lambda Function URL: $API_URL"
           echo "Testing: /health and /info endpoints"
           echo ""
 
@@ -419,8 +429,8 @@ jobs:
             curl -v "$API_URL/health" || true
             echo ""
             echo "💡 Troubleshooting steps:"
-            echo "1. Check CloudWatch logs: aws logs tail /aws/lambda/rag-text-to-sql --follow"
-            echo "2. Verify API Gateway URL includes /prod: $API_URL"
+            echo "1. Check CloudWatch logs: aws logs tail /aws/lambda/${{ env.LAMBDA_FUNCTION }} --follow"
+            echo "2. Verify Function URL is accessible: $API_URL"
             echo "3. Check Lambda function status in AWS Console"
             echo "4. Verify environment variables are set in Lambda"
             echo ""
@@ -468,13 +478,18 @@ jobs:
       - name: Test S3 Storage Backend
         if: contains(github.event.head_commit.message, '[test-s3]') || github.event_name == 'release'
         env:
-          API_URL: ${{ secrets.API_GATEWAY_URL }}
+          API_URL: ${{ vars.LAMBDA_FUNCTION_URL || secrets.LAMBDA_FUNCTION_URL || secrets.API_GATEWAY_URL }}
         run: |
+          API_URL="${API_URL%/}"
+          if [ -z "$API_URL" ]; then
+            echo "ℹ️  LAMBDA_FUNCTION_URL not configured — skipping S3 HTTP upload test."
+            exit 0
+          fi
           echo ""
           echo "=========================================="
           echo "🪣 Testing S3 Storage Backend"
           echo "=========================================="
-          echo "API Gateway URL: $API_URL"
+          echo "Lambda Function URL: $API_URL"
           echo "S3 Bucket: ${{ secrets.S3_CACHE_BUCKET }}"
           echo ""
 
@@ -523,7 +538,7 @@ jobs:
             echo "$UPLOAD1_JSON"
             echo ""
             echo "📋 Fetching Lambda CloudWatch logs for debugging..."
-            aws logs tail /aws/lambda/rag-text-to-sql --since 5m --format short || echo "⚠️ Could not fetch logs"
+            aws logs tail /aws/lambda/${{ env.LAMBDA_FUNCTION }} --since 5m --format short || echo "⚠️ Could not fetch logs"
             exit 1
           fi
 

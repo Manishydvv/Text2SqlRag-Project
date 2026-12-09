@@ -12,11 +12,11 @@ A production-ready FastAPI application that combines **Document RAG (Retrieval-A
 
 ## ✨ Key Highlights
 
-- 🎯 **18 API Endpoints** for comprehensive RAG + SQL operations
-- ⚡ **Multi-Level Caching** — Document cache (S3) + Query cache (Redis) = 40-60% cost reduction
+- 🎯 **Unified FastAPI + Web UI** — NexusAI chat workspace (`GET /`) + full REST API (`/docs`, `/redoc`)
+- ⚡ **Multi-Level Caching** — Document cache (S3) + Query cache (Redis with project key prefix) = 40-60% cost reduction
 - 🧠 **Intelligent Query Routing** — Automatic SQL / Documents / Hybrid detection with 60+ keywords
 - 🔬 **Advanced Document Processing** — Docling integration with heading preservation and context-aware chunking
-- ☁️ **AWS Lambda Serverless** — 15-minute timeout via Function URL, CI/CD with GitHub Action
+- ☁️ **AWS Lambda Serverless** — 15-minute timeout via Function URL, CI/CD with GitHub Actions
 - 💰 **Cost Optimized** — ~$0.05 saved per cached RAG query, ~$0.08 per cached SQL generation
 
 ---
@@ -93,8 +93,8 @@ graph TB
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/YOUR_USERNAME/text2sqlrag-project.git
-cd text2sqlrag-project
+git clone https://github.com/Manishydvv/Text2SqlRag-Project.git
+cd Text2SqlRag-Project
 
 # 2. Install dependencies
 uv sync
@@ -157,9 +157,17 @@ DATABASE_URL=postgresql://user:password@host:port/database
 # === Recommended ===
 UPSTASH_REDIS_URL=https://your-redis-url.upstash.io
 UPSTASH_REDIS_TOKEN=your-redis-token
+CACHE_KEY_PREFIX=t2sql:                  # Isolates keys when sharing a Redis DB
+
+# === Storage Backend ===
+STORAGE_BACKEND=local                    # "local" for dev, "s3" for AWS Lambda
+S3_CACHE_BUCKET=your-s3-cache-bucket
+AWS_REGION=us-east-1
 
 # === Optional ===
 OPIK_API_KEY=                            # Leave empty for local tracking
+USE_DOCKLING=true                        # Set false in constrained runtimes
+VANNA_MODEL=gpt-4o
 
 # === Chunking Configuration ===
 CHUNK_SIZE=512
@@ -190,7 +198,7 @@ CACHE_TTL_SQL_RESULT=900                 # 15 minutes
 | `POST` | `/query` | ⭐ **Unified query** — Intelligent routing to SQL, Documents, or Hybrid |
 | `POST` | `/upload` | Upload and process documents (PDF, DOCX, CSV, JSON, TXT) |
 | `POST` | `/query/documents` | Query uploaded documents using RAG |
-| `GET` | `/documents` | List all uploaded documents |
+| `GET` | `/documents` | List all uploaded documents (persistent S3/local cache + uploads) |
 
 ### SQL Endpoints
 
@@ -335,7 +343,15 @@ text2sqlrag-project/
 ├── data/
 │   ├── sql/schema.sql              # Database schema
 │   └── generate_sample_data.py     # Faker-based sample data
-├── tests/                          # Test suite
+├── static/
+│   ├── index.html                  # NexusAI web UI
+│   ├── app.js                      # Frontend chat & upload logic
+│   └── styles.css                  # UI styling
+├── tests/
+│   ├── test_queries.json           # RAGAS evaluation queries
+│   ├── test_storage_backends.py    # Local & S3 storage backend tests
+│   ├── test_query_cache_service.py # Redis prefix isolation tests
+│   └── test_document_listing.py    # Persistent document listing tests
 ├── Dockerfile                      # Local Docker image
 ├── Dockerfile.lambda               # Lambda Docker image
 ├── Dockerfile.lambda.base          # Lambda base image (system deps)

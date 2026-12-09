@@ -221,6 +221,19 @@ class CacheService:
             logger.warning(f"Failed to load cache for {doc_id}: {str(e)}")
             return None
 
+    def list_documents_with_metadata(self) -> List[Dict[str, Any]]:
+        """
+        List all cached documents along with their stored metadata.
+
+        Returns:
+            List of metadata dictionaries from the active storage backend
+        """
+        try:
+            return self.storage.list_document_metadata()
+        except Exception as e:
+            logger.warning(f"Failed to list cached document metadata: {e}")
+            return []
+
     def get_cache_stats(self) -> Dict[str, Any]:
         """
         Get cache statistics from storage backend.
