@@ -21,68 +21,46 @@ A production-ready FastAPI application that combines **Document RAG (Retrieval-A
 
 ---
 
-## 📊 System Architecture
+## 📊 System Architecture (End-to-End Query Flow)
 
 ```mermaid
-graph TB
-    Client[Client Application]
+flowchart TD
+    User["Client / NexusAI Web UI"] -->|"POST /query"| API["FastAPI Gateway<br/>Uvicorn (Local) / Lambda + Mangum (Prod)"]
+    API --> Router{"QueryRouter<br/>Keyword-Based Routing"}
 
-    subgraph "FastAPI Gateway"
-        API[FastAPI Server<br/>Port 8000]
-        Router[Query Router<br/>Keyword-based Routing]
+    Router -->|"DOCUMENTS<br/>(or ambiguous default)"| RAGCache
+    Router -->|"HYBRID<br/>(Runs Both)"| Hybrid["Hybrid Execution<br/>RAG + SQL"]
+    Router -->|"SQL"| SQLGenCache
+
+    Hybrid --> RAGCache
+    Hybrid --> SQLGenCache
+
+    subgraph RAG["RAG Pipeline (Unstructured Docs)"]
+        RAGCache{"Redis Answer Cache<br/>t2sql:rag:hash:top_k"}
+        RAGCache -->|"HIT (~5-10ms)"| RAGOut["Return Cached Answer<br/>+ Source Citations"]
+        RAGCache -->|"MISS"| Embed["EmbeddingService<br/>Redis Check → OpenAI<br/>text-embedding-3-small"]
+        Embed --> Pinecone[("Pinecone Vector DB<br/>Top-K Cosine Search")]
+        Pinecone --> RAGLLM["RAGService (GPT-4o)<br/>Grounded Answer Gen"]
+        RAGLLM -->|"Cache TTL: 1h"| RAGOut
     end
 
-    subgraph "RAG Pipeline"
-        DocSvc[Document Service<br/>Parsing & Chunking]
-        EmbedSvc[Embedding Service<br/>OpenAI Embeddings]
-        VectorSvc[Vector Service<br/>Pinecone Integration]
-        RAGSvc[RAG Service<br/>GPT-4 Answer Gen]
+    subgraph SQL["SQL Pipeline (Structured DB)"]
+        SQLGenCache{"Redis SQL-Gen Cache<br/>t2sql:sql_gen:hash"}
+        SQLGenCache -->|"HIT"| Approval{"Approval Check<br/>auto_approve_sql or<br/>POST /query/sql/execute"}
+        SQLGenCache -->|"MISS"| Vanna["Vanna 2.0 Agent (GPT-4o)<br/>Schema + Examples → SQL"]
+        Vanna -->|"Cache TTL: 24h"| Approval
+
+        Approval -->|"Pending Review"| Pending["Return query_id + SQL<br/>(Human-in-the-Loop)"]
+        Approval -->|"Approved (SELECT)"| SQLResCache{"Redis Result Cache<br/>t2sql:sql_result:hash"}
+
+        SQLResCache -->|"HIT"| SQLOut["Return Cached Rows"]
+        SQLResCache -->|"Cache MISS"| PG[("Supabase PostgreSQL<br/>Execute SQL via IPv4")]
+        PG -->|"Cache TTL: 15m"| SQLOut
     end
 
-    subgraph "SQL Pipeline"
-        SQLSvc[SQL Service<br/>Vanna 2.0 Agent]
-        Approval[Approval Workflow<br/>Pending Queries]
-    end
-
-    subgraph "Caching Layers"
-        QueryCache[Query Cache<br/>Upstash Redis]
-        DocCache[Document Cache<br/>AWS S3]
-    end
-
-    subgraph "External Services"
-        OpenAI[OpenAI API<br/>GPT-4 & Embeddings]
-        Pinecone["Pinecone Vector DB<br/>1536 dimensions"]
-        Supabase["Supabase PostgreSQL<br/>Session Pooler IPv4"]
-        Redis["Upstash Redis<br/>Query Cache"]
-        S3["AWS S3<br/>Document Cache"]
-    end
-
-    Client -->|HTTP Requests| API
-    API --> Router
-
-    Router -->|Document Query| RAGSvc
-    Router -->|SQL Query| SQLSvc
-    Router -->|Hybrid Query| RAGSvc
-    Router -->|Hybrid Query| SQLSvc
-
-    RAGSvc --> VectorSvc
-    RAGSvc --> QueryCache
-    VectorSvc --> EmbedSvc
-    VectorSvc --> Pinecone
-    EmbedSvc --> QueryCache
-    EmbedSvc --> OpenAI
-    RAGSvc --> OpenAI
-
-    SQLSvc --> Approval
-    SQLSvc --> QueryCache
-    SQLSvc --> OpenAI
-    Approval --> Supabase
-
-    DocSvc --> DocCache
-    DocSvc --> EmbedSvc
-
-    QueryCache -.-> Redis
-    DocCache -.-> S3
+    RAGOut --> Final["Unified JSON Response<br/>(+ Opik Trace & Cache Stats)"]
+    SQLOut --> Final
+    Pending --> Final
 ```
 
 ---
@@ -281,35 +259,75 @@ The system automatically routes queries based on keyword analysis:
 
 ## ⚡ Multi-Level Caching
 
-```
-Client Request
-      │
-      ▼
-┌─────────────────────────────┐
-│  Tier 1: Redis Query Cache  │   5-10ms retrieval
-│  RAG answers, SQL, embeddings│
-└────────────┬────────────────┘
-             │ MISS
-             ▼
-┌─────────────────────────────┐
-│  Tier 2: S3 Document Cache  │   100-200ms retrieval
-│  SHA-256 content hashing    │
-└────────────┬────────────────┘
-             │ MISS
-             ▼
-┌─────────────────────────────┐
-│  Full Processing Pipeline   │   2-5 seconds
-│  OpenAI + Pinecone calls    │
-└─────────────────────────────┘
+The system uses two complementary caching layers:
+1. **Tier 1 — Redis Query Cache (Upstash):** Caches embeddings, RAG answers, generated SQL, and SQL query results with project-scoped key prefixes (`t2sql:`) for ~5–10 ms retrieval.
+2. **Tier 2 — Document Cache (S3 / Local):** Uses content-based **SHA-256** hashing to deduplicate uploaded files and avoid re-parsing or re-embedding identical documents.
+
+### 1. Document Upload & Content-Hash Cache Flow (`POST /upload`)
+
+```text
+User uploads file (e.g., policy.pdf)
+        │
+        ▼
+[1] Save temporarily to UPLOAD_DIR (data/uploads/ locally or /tmp/uploads/ on Lambda)
+        │
+        ▼
+[2] Stream ENTIRE file in 8 KB chunks → SHA-256 → 64-char doc_id
+    (e.g., doc_id = "82bb3bbc...", ext = "pdf")
+        │
+        ▼
+[3] Check cache at s3://bucket/{ext}/{doc_id}/ (or local CACHE_DIR/{doc_id}/)
+    Verify all 4 files exist: document.{ext}, chunks.json, embeddings.npy, metadata.json
+        │
+        ├── YES (CACHE HIT) ───────────────────────────────────────────┐
+        │   • Skip document parsing (Docling / Unstructured)           │
+        │   • Skip OpenAI embedding API calls                          │
+        │   • Skip S3 upload                                           │
+        │   • Load chunks.json & embeddings.npy directly from cache    │
+        │                                                              │
+        └── NO (CACHE MISS) ───────────────────────────────────────────┤
+            • Parse & chunk document (Docling / Unstructured+semchunk) │
+            • Call OpenAI (text-embedding-3-small) to embed chunks     │
+            • Save all 4 artifacts to S3 / local cache:                │
+              {ext}/{doc_id}/document.{ext}, chunks.json,              │
+              embeddings.npy, metadata.json                            │
+                                                                       │
+        ┌──────────────────────────────────────────────────────────────┘
+        ▼
+[4] Upsert chunks + embeddings into Pinecone (runs on both HIT & MISS)
+        │
+        ▼
+[5] On CACHE MISS only: invalidate `t2sql:rag:*` keys in Redis
 ```
 
-| Cache Type | TTL | Cost Savings per Hit |
-|------------|-----|---------------------|
-| RAG Answers | 1 hour | ~$0.05 |
-| SQL Generation | 24 hours | ~$0.08 |
-| SQL Results | 15 minutes | ~$0.01 |
-| Embeddings | 7 days | ~$0.00002 |
-| Document Chunks | Permanent | Avoids re-processing |
+### 2. Query-Level Redis Cache Flow (`POST /query`)
+
+```text
+User asks a question → QueryRouter classifies intent (DOCUMENTS / SQL / HYBRID)
+        │
+        ├── DOCUMENTS (RAG Pipeline)
+        │     ├─ Check `t2sql:rag:<sha256(question.lower())>:<top_k>` (TTL: 1h)
+        │     │    ├─ HIT  → Return cached GPT-4o answer + sources (~5-10 ms)
+        │     │    └─ MISS → Check `t2sql:embedding:<sha256(text)>` (TTL: 7d)
+        │     │              → Embed uncached text → Search Pinecone → GPT-4o → Cache answer
+        │
+        └── SQL (Text-to-SQL Pipeline)
+              ├─ Step A: Check `t2sql:sql_gen:<sha256(question.lower())>` (TTL: 24h)
+              │    ├─ HIT  → Reuse cached SQL (skip Vanna + GPT-4o)
+              │    └─ MISS → Vanna 2.0 (GPT-4o) generates SQL → Cache SQL
+              │
+              └─ Step B (SELECT queries only): Check `t2sql:sql_result:<sha256(normalized_sql)>` (TTL: 15m)
+                   ├─ HIT  → Return cached rows (skip PostgreSQL query)
+                   └─ MISS → Execute on Supabase PostgreSQL → Cache rows
+```
+
+| Cache Type | Redis Key / Storage | TTL | Cost Savings per Hit |
+|------------|---------------------|-----|---------------------|
+| RAG Answers | `t2sql:rag:<hash>:<top_k>` | 1 hour | ~$0.05 |
+| SQL Generation | `t2sql:sql_gen:<hash>` | 24 hours | ~$0.08 |
+| SQL Results | `t2sql:sql_result:<hash>` | 15 minutes | ~$0.01 |
+| Embeddings | `t2sql:embedding:<hash>` | 7 days | ~$0.00002 |
+| Document Chunks | `{ext}/{doc_id}/` (S3 / Local) | Permanent | Avoids re-processing |
 
 **With 60% cache hit rate:** ~$1,712/month savings on 1000 queries/day.
 
